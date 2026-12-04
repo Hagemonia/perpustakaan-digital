@@ -7,6 +7,7 @@ import {
 import { BooksService } from '../books/books.service';
 import { MembersService } from '../members/members.service';
 
+/** Kontrak data Peminjaman. returnDate = null berarti buku belum dikembalikan. */
 export interface Loan {
   id: number;
   bookId: number;
@@ -15,10 +16,17 @@ export interface Loan {
   returnDate: string | null;
 }
 
+/** Batas maksimal buku yang boleh dipinjam bersamaan oleh satu member. */
 const MAKS_PINJAM = 3;
 
+/**
+ * LoansService
+ * Business logic peminjaman. Memakai BooksService dan MembersService
+ * yang di-inject lewat constructor (DI lintas modul, tanpa "new").
+ */
 @Injectable()
 export class LoansService {
+  // Logger bawaan NestJS untuk mencatat aktivitas peminjaman
   private readonly logger = new Logger(LoansService.name);
 
   private loans: Loan[] = [];
@@ -28,30 +36,36 @@ export class LoansService {
     private readonly membersService: MembersService,
   ) {}
 
+  /** Mengambil seluruh data peminjaman. */
   findAll(): Loan[] {
     return this.loans;
   }
 
+  /** (Nilai plus) Daftar peminjaman aktif milik satu member. */
   findActiveByMember(memberId: number): Loan[] {
-    this.membersService.findOne(memberId);
+    this.membersService.findOne(memberId); // 404 jika member tidak ada
     return this.loans.filter(
       (l) => l.memberId === memberId && l.returnDate === null,
     );
   }
 
+  /** Membuat peminjaman baru setelah semua validasi lolos. */
   create(memberId: number, bookId: number): Loan {
     // Validasi 1: input harus bilangan bulat
     if (!Number.isInteger(memberId) || !Number.isInteger(bookId)) {
       throw new BadRequestException('memberId dan bookId harus bilangan bulat');
     }
 
+    // Validasi 2 & 3: member dan buku harus ada (404 otomatis dari service asal)
     const member = this.membersService.findOne(memberId);
     const book = this.booksService.findOne(bookId);
 
+    // Validasi 4: stok buku harus > 0
     if (book.stock <= 0) {
       throw new BadRequestException(`Stok buku "${book.title}" habis`);
     }
 
+    // Validasi 5 (nilai plus): maksimal 3 buku aktif per member
     if (this.findActiveByMember(memberId).length >= MAKS_PINJAM) {
       throw new BadRequestException(
         `Member sudah meminjam ${MAKS_PINJAM} buku (batas maksimal)`,
@@ -72,6 +86,7 @@ export class LoansService {
     return loan;
   }
 
+  /** (Nilai plus) Mengembalikan buku dan menambah stok kembali. */
   returnBook(id: number): Loan {
     const loan = this.loans.find((l) => l.id === id);
     if (!loan) {
